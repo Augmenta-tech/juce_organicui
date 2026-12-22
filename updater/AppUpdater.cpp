@@ -444,10 +444,21 @@ void AppUpdater::finished(URL::DownloadTask* task, bool success)
 				.withConnectionTimeoutMs(5000));
 	}
 
-	if (checksumStream != nullptr && checksumStatusCode == 200)
+	if (checksumStatusCode == 200)
 	{
-		const String expectedSHA256 = checksumStream->readEntireStreamAsString().trim();
-		if (!expectedSHA256.equalsIgnoreCase(juce::SHA256(f).toHexString()))
+		// A bare SHA-256 digest with optional LF or CRLF. Read one extra byte to detect overflow.
+		MemoryOutputStream bytes;
+		if (checksumStream != nullptr)
+			bytes.writeFromInputStream(*checksumStream, 67);
+		const auto size = bytes.getDataSize();
+		const auto* data = static_cast<const char*>(bytes.getData());
+		const bool validSize = size == 64 || (size == 65 && data[64] == '\n')
+			|| (size == 66 && data[64] == '\r' && data[65] == '\n');
+		bool validHex = validSize;
+		for (int i = 0; validHex && i < 64; ++i)
+			validHex = (data[i] >= '0' && data[i] <= '9') || (data[i] >= 'a' && data[i] <= 'f')
+				|| (data[i] >= 'A' && data[i] <= 'F');
+		if (!validHex || !String::fromUTF8(data, 64).equalsIgnoreCase(juce::SHA256(f).toHexString()))
 		{
 			LOGERROR("SHA-256 verification failed for " + downloadingFileName);
 			f.deleteFile();
